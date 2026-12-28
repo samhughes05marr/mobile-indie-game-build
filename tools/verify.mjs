@@ -1,0 +1,7 @@
+// Fast proof: replays every recorded solution against the current game. Exit 1 if any level is not completable.
+import { LEVELS } from '../js/levels.js'; import { SOLUTIONS } from '../js/solutions.js'; import { replay } from './solve.mjs';
+let bad = 0;
+for (const l of LEVELS) { const s = SOLUTIONS[l.id] || {}; const r = ['any', 'all'].map(k => s[k] ? replay(l, s[k].path) : { state: 'missing' });
+  const ok = r[0].state === 'won' && r[1].state === 'won' && r[1].stars === 3; if (!ok) bad++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${l.id} ${l.name.padEnd(16)} finish ${r[0].state} ${r[0].t?.toFixed(1)}s   three stars ${r[1].state} ${r[1].t?.toFixed(1)}s (${r[1].stars})`); }
+console.log(bad ? `${bad} level(s) unproven` : `all ${LEVELS.length} levels completable, all with three stars`); process.exit(bad ? 1 : 0);

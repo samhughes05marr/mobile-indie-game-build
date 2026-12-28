@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf8><body style="margin:0;background:#222;display:flex;flex-wrap:wrap;gap:6px">
+<script type=module>
+import {LEVELS} from '../js/levels.js'; import {Renderer} from '../js/render.js'; import {Sim} from '../js/sim.js'; import {SOLUTIONS} from '../js/solutions.js';
+// contact sheet: ?ids=1-1:0.5,1-2:0.3  (level : fraction of the recorded solution)
+const q=new URLSearchParams(location.search), H=+(q.get('h')||760);
+for(const it of q.get('ids').split(',')){const [id,f]=it.split(':');const L=LEVELS.find(l=>l.id===id);const cv=document.createElement('canvas');cv.style.cssText=`width:390px;height:${H}px`;document.body.append(cv);
+ const r=new Renderer(cv);r.resize(390,H,1);r.setLevel(L,L.land);const s=new Sim(L);const sol=SOLUTIONS[id]&&(SOLUTIONS[id].all||SOLUTIONS[id].any);
+ if(sol){const n=Math.floor(sol.path.length*(+f||0));for(let i=0;i<n;i++){const a=sol.path[i];if(a[2])s.freeze();s.setMoon(a[0],a[1]);for(let k=0;k<18;k++){s.step();for(const e of s.ev)r.event(e);s.ev.length=0;if(k%3==0)r.draw(s,.05)}}}
+ r.draw(s,.016);}
+document.title='ready';
+</script>

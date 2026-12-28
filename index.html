@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low Moon</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="You are the moon. Pull the sea and bring a small boat home.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Low Moon">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#ef9a73">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" aria-label="The sea. Drag anywhere to move the moon."></canvas>
+
+  <div id="hud" class="layer" hidden>
+    <div id="slots" aria-label="Stars found"></div>
+    <div class="tools">
+      <button id="bHint" class="ico" aria-label="Show me the way"><svg viewBox="0 0 24 24"><path d="M12 3a6.5 6.5 0 0 0-3.6 11.9c.7.5 1.1 1.2 1.1 2.1h5c0-.9.4-1.6 1.1-2.1A6.5 6.5 0 0 0 12 3Z"/><path d="M9.8 20h4.4"/></svg></button>
+      <button id="bRetry" class="ico" aria-label="Start again"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.4-5.3"/><path d="M8.6 2.8 7 7l4.3 1"/></svg></button>
+      <button id="bPause" class="ico" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></svg></button>
+    </div>
+  </div>
+  <div id="banner" aria-live="polite"></div>
+
+  <section id="title" class="layer">
+    <h1><span>Low</span><span>Moon</span></h1>
+    <div class="foot"><button id="bPlay" class="big"></button><button id="bMap" class="plain">All voyages</button></div>
+  </section>
+
+  <section id="map" class="layer" hidden>
+    <header><button id="bHome" class="ico" aria-label="Title screen"><svg viewBox="0 0 24 24"><path d="M14.5 5 8 12l6.5 7"/></svg></button><div id="tally"></div><button class="ico mute" aria-label="Sound"></button></header>
+    <div id="pages"></div>
+    <div id="dots"></div>
+  </section>
+
+  <section id="pause" class="layer sheet" hidden>
+    <div class="card"><h2 id="pName"></h2>
+      <button id="bResume" class="big">Sail on</button>
+      <div class="row"><button id="bRestart" class="plain">From the start</button><button id="bPMap" class="plain">Map</button></div>
+      <div class="row"><button class="ico mute" aria-label="Sound"></button><button id="bSkip" class="plain" hidden>Skip this one</button></div>
+    </div>
+  </section>
+
+  <section id="win" class="layer sheet" hidden>
+    <div class="card"><h2 id="wName"></h2><div id="wStars"></div><p id="wLine"></p>
+      <button id="bNext" class="big">Next</button>
+      <div class="row"><button id="bAgain" class="plain">Again</button><button id="bWMap" class="plain">Map</button></div>
+    </div>
+  </section>
+</div>
+<div id="turn">Turn your phone upright</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
