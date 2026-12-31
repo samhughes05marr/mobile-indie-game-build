@@ -1,17 +1,18 @@
-// Low Moon — the simulated sea. No drawing, no DOM: the game and the solver both run this file.
-// Units: world is y-UP, 390 units wide on screen. One step = 1/60 s.
+// Low Moon: the simulated sea. No drawing, no DOM: the game and the solver both run this file.
+// One rule: wherever the moon goes, the sea beneath it and the boat follow. Up is up, right is right.
+// Units: world is y-UP; a whole level fits on one screen. One step = 1/60 s.
 
 export const DX = 6;
 export const DT = 1 / 60;
-export const VIEW_W = 390;
-export const MOON_LOW = 372, MOON_HIGH = 560;       // moon altitude range
-export const PULL = 135;                             // how high a fully lowered moon can lift the sea
-export const SWELL_W = 82;                           // half-width of the swell
-const G_WATER = 1500, SUB = 3;                    // quick sea: a swell stands up in about a fifth of a second
-const G = 620;                                       // gravity for things that float
-const SURF = 740;                                    // how eagerly a slope pushes a hull
-export const FREEZE_T = 4, FREEZE_COOL = 1.0;
-export const LAVA_COOL = 0.45;
+export const GAP = 120;                              // the sea under the moon always hangs this far below it
+export const MOON_MIN = 170, MOON_MAX = 575;
+export const SWELL_W = 70;                           // half-width of the swell
+const LIFT_MAX = 200, LIFT_MIN = -130;               // how hard the moon can heave or press
+const G_WATER = 1500, SUB = 3;
+const G = 620;
+const TOW = 17, TOW_DAMP = 6.6, BOAT_MAX = 185;      // the boat follows the moon on a soft line
+export const FREEZE_COOL = 0.25;
+export const LAVA_COOL = 1.5;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -51,15 +52,11 @@ export function swell(d) {
   const q = (d / SWELL_W) * (d / SWELL_W);
   return 1 / (1 + q * q);
 }
-export function pullOf(my) {
-  const t = clamp((MOON_HIGH - my) / (MOON_HIGH - MOON_LOW), 0, 1);
-  return t * (0.55 + 0.45 * t);
-}
 
 export class Sim {
   constructor(level) {
     this.L = level;
-    const w = this.w = level.w || VIEW_W;
+    const w = this.w = level.w || 390;
     const n = this.n = Math.ceil(w / DX);
     this.z = new Float64Array(n);       // ground (moves: gates, cooled lava)
     this.base = new Float64Array(n);    // ground as authored
@@ -96,12 +93,10 @@ export class Sim {
     }
     this.boat = { x: level.boat[0], y: 0, vx: 0, vy: 0, a: 0, wet: 0, air: 0 };
     this.boat.y = level.boat[1] != null ? level.boat[1] : this.surf(level.boat[0]) - 4;
-    this.urch = (level.urchins || []).map(o => ({ x: o[0], y: o[1], vx: 0, vy: 0, a: 0, wet: 0, air: 0, fl: o[2] === 'float' }));
-    this.moon = { x: 0, y: MOON_HIGH };
-    this.cam = clamp(this.boat.x - VIEW_W * 0.45, 0, w - VIEW_W);
-    this.mx = this.tx = (level.moon ? level.moon[0] : VIEW_W / 2);
-    this.moon.y = this.ty = MOON_HIGH;
-    this.moon.x = this.cam + this.mx;
+    this.urch = (level.urchins || []).map(o => ({ x: o[0], y: o[1], vx: 0, vy: 0, a: 0, wet: 0, air: 0, bob: o[2] || 0, y0: o[1], per: o[3] || 3, ph: o[4] || 0 }));
+    this.moon = { x: this.boat.x, y: clamp(this.surf(this.boat.x) + GAP, MOON_MIN, MOON_MAX) };
+    this.tx = this.moon.x; this.ty = this.moon.y;
+    this.lift = 0; this.gap = 0; this.bobT = 0;          // gap > 0: the sea cannot reach, there is not enough water
     this.stars = (level.stars || []).map(() => 0);
     this.t = 0; this.ice = 0; this.cool = 0;
     this.state = 'play';                 // play | won | lost
@@ -120,7 +115,7 @@ export class Sim {
       z: this.z.slice(), h: this.h.slice(), u: this.u.slice(), e: this.eta0.slice(),
       heat: this.lava.length ? this.heat.slice() : null, lt: this.lava.length ? this.lavaT.slice() : null,
       b: { ...b }, ur: this.urch.map(o => ({ ...o })), g: this.gates.map(g => g.o), bl: this.bells.map(b => b.on),
-      m: [this.moon.x, this.moon.y, this.mx, this.tx, this.ty, this.cam], st: this.stars.slice(),
+      m: [this.moon.x, this.moon.y, this.tx, this.ty, this.lift, this.bobT], st: this.stars.slice(),
       t: this.t, ice: this.ice, cool: this.cool, cp: this.cp, s: this.state,
     };
   }
@@ -131,7 +126,7 @@ export class Sim {
     for (let i = 0; i < this.urch.length; i++) Object.assign(this.urch[i], o.ur[i]);
     for (let i = 0; i < this.gates.length; i++) this.gates[i].o = o.g[i];
     for (let i = 0; i < this.bells.length; i++) this.bells[i].on = o.bl[i];
-    [this.moon.x, this.moon.y, this.mx, this.tx, this.ty, this.cam] = o.m;
+    [this.moon.x, this.moon.y, this.tx, this.ty, this.lift, this.bobT] = o.m;
     for (let i = 0; i < this.stars.length; i++) this.stars[i] = o.st[i];
     this.t = o.t; this.ice = o.ice; this.cool = o.cool; this.cp = o.cp; this.state = o.s;
     this.ev.length = 0;
@@ -164,13 +159,12 @@ export class Sim {
     }
   }
 
-  setMoon(tx, ty) { this.tx = clamp(tx, 6, VIEW_W - 6); this.ty = clamp(ty, MOON_LOW, MOON_HIGH); }
-  canFreeze() { return !!this.L.frost && this.ice <= 0 && this.cool <= 0 && this.state === 'play'; }
-  freeze() {
+  setMoon(tx, ty) { this.tx = clamp(tx, 12, this.w - 12); this.ty = clamp(ty, MOON_MIN, MOON_MAX); }
+    freeze() {
     if (!this.L.frost || this.state !== 'play') return false;
     if (this.ice > 0) { this.thaw(); return true; }        // tap again to let go early
     if (this.cool > 0) return false;
-    this.ice = FREEZE_T; this.u.fill(0); this.emit('freeze', this.boat.x, this.boat.y);
+    this.ice = 1; this.u.fill(0); this.emit('freeze', this.boat.x, this.boat.y);
     return true;
   }
   thaw() { this.ice = 0; this.cool = FREEZE_COOL; this.emit('thaw', this.boat.x, this.boat.y); }
@@ -181,36 +175,35 @@ export class Sim {
     const s = Math.sin((this.t / d.period + (d.phase || 0)) * Math.PI * 2);
     const c = Math.cos((this.t / d.period + (d.phase || 0)) * Math.PI * 2);
     m.x = (d.x[0] + d.x[1]) / 2 + s * (d.x[1] - d.x[0]) / 2;
-    m.y = 500 + 26 * c; m.p = d.pull;
+    m.y = 505 + 22 * c; m.p = d.lift;
   }
 
   step() {                                               // the sea keeps moving after a win or a wreck
     const { n, z, h, u, phi, eta0, fr } = this;
     this.t += DT;
-    // moon eases to the finger, with a top speed so it always reads as heavy
-    let dx = (this.tx - this.mx) * 0.34, dy = (this.ty - this.moon.y) * 0.34;
-    const sp = Math.sqrt(dx * dx + dy * dy), cap = 20;
+    // the moon glides to the finger, with a top speed so it always reads as heavy
+    let dx = (this.tx - this.moon.x) * 0.3, dy = (this.ty - this.moon.y) * 0.3;
+    const sp = Math.sqrt(dx * dx + dy * dy), cap = 9;
     if (sp > cap) { dx *= cap / sp; dy *= cap / sp; }
-    this.mx += dx; this.moon.y += dy;
-    // camera follows the boat; the moon travels with the view, as moons do
-    const want = clamp(this.boat.x - VIEW_W * 0.45, 0, this.w - VIEW_W);
-    this.cam += (want - this.cam) * 0.07;
-    this.moon.x = this.cam + this.mx;
+    this.moon.x += dx; this.moon.y += dy;
     this.stepMoon2();
 
     if (this.cool > 0) this.cool -= DT;
-    if (this.ice > 0) { this.ice -= DT; if (this.ice <= 0) this.thaw(); }
     const frozen = this.ice > 0;
 
     if (!frozen) {
       for (let i = 0; i < n; i++) eta0[i] = z[i] + h[i];
-      const A = PULL * pullOf(this.moon.y), mx = this.moon.x;
+      // heave until the crest hangs GAP below the moon, or the water runs out
+      const mx = this.moon.x, miss = this.moon.y - GAP - this.surf(mx);
+      this.lift = clamp(this.lift + clamp(miss, -70, 70) * 6 * DT, LIFT_MIN, LIFT_MAX);
+      this.gap += ((this.lift > LIFT_MAX * 0.8 && miss > 14 ? 1 : 0) - this.gap) * 0.06;
+      const A = this.lift;
       for (let i = 0; i < n; i++) phi[i] = A * swell((i + 0.5) * DX - mx);
       if (this.moon2) {
-        const B = PULL * this.moon2.p, m2 = this.moon2.x;
+        const B = this.moon2.p, m2 = this.moon2.x;
         for (let i = 0; i < n; i++) phi[i] += B * swell((i + 0.5) * DX - m2);
       }
-      const dt = DT / SUB, k = G_WATER * dt / DX, damp = 1 - 3.2 * dt;
+      const dt = DT / SUB, k = G_WATER * dt / DX, damp = 1 - 5 * dt;
       for (let s = 0; s < SUB; s++) {
         // speeds on faces
         for (let i = 1; i < n; i++) {
@@ -264,14 +257,15 @@ export class Sim {
       let tgt = on ? 1 : 0; if (g.d.invert) tgt = 1 - tgt;
       if (g.o !== tgt) {
         const was = g.o;
-        g.o = clamp(g.o + (tgt > g.o ? 1 : -1) * DT * (tgt > g.o ? 2 : 3), 0, 1);
+        g.o = clamp(g.o + (tgt > g.o ? 1 : -1) * DT * (tgt > g.o ? 2 : 4), 0, 1);
         if ((was === 0 || was === 1)) this.emit('gate', g.d.x, g.d.top, tgt);
         this.gatesMoving = true;
       }
     }
     if (this.gates.length) this.applyGates();
 
-    for (const o of this.urch) if (o.fl) this.body(o, frozen, 9, 18, 0.8);
+    if (!frozen) this.bobT += DT;                          // ice holds the bobbing urchins too
+    for (const o of this.urch) if (o.bob) o.y = o.y0 + o.bob * Math.sin((this.bobT / o.per + o.ph) * Math.PI * 2);
     if (this.state === 'won') { const b = this.boat; b.vx = (this.L.goal[0] - b.x) * 2; }
     if (this.state !== 'lost') this.body(this.boat, frozen, 12, 30, 1);
     if (this.state === 'play') this.rules();
@@ -286,7 +280,7 @@ export class Sim {
       if (heat[i] > 0) {
         if (h[i] > 1.5) {
           heat[i] -= DT / LAVA_COOL;
-          h[i] -= Math.min(h[i], (d.boil || 10) * DT);
+          h[i] -= Math.min(h[i], (d.boil || 42) * DT);
           if (this.t * 60 % 6 < 1) this.emit('steam', (i + 0.5) * DX, z[i] + h[i]);
           if (heat[i] <= 0) {
             heat[i] = 0; lavaT[i] = 0;
@@ -304,7 +298,8 @@ export class Sim {
     }
   }
 
-  // one floating body: boats and drifting urchins obey the same sea
+  tow(b) { return this.state === 'play' ? clamp((this.moon.x - b.x) * TOW, -900, 900) - b.vx * TOW_DAMP : 0; }
+  // the boat
   body(b, frozen, half, tall, mass) {
     const n = this.n;
     const e = this.surf(b.x), eL = this.surf(b.x - 9), eR = this.surf(b.x + 9);
@@ -315,34 +310,26 @@ export class Sim {
     let grounded = false;
     b.vy -= G * DT;
     if (frozen && this.depth(b.x) > 2) {
-      // ice: a frictionless slide on whatever shape the sea had
+      // ice: the sea holds its shape, and the moon still tows the boat across it
       const top = e - draft;
       if (b.y <= top + 0.5) {
-        const nx = -slope / Math.sqrt(1 + slope * slope);
-        const want = b.vx * slope;
-        if (b.vy < want) b.vy = want;
-        b.vx += G * nx * 0.78 * DT; b.vx *= 1 - 0.05 * DT;
+        b.vx += this.tow(b) * DT; b.vx = clamp(b.vx, -BOAT_MAX, BOAT_MAX);
+        const want = b.vx * slope; if (b.vy < want) b.vy = want;
         if (b.y < top) b.y = Math.min(top, b.y + 260 * DT);
         grounded = true; b.wet = 1; b.ice = 1;
       }
     } else {
       b.ice = 0;
       if (inWater) {
-        const i = this.cell(b.x);
         const deta = (e - this.lerp(this.eta0, b.x)) / DT;
         const sub = clamp((e - b.y) / draft, 0, 4.2);
         b.vy += G * sub * DT;
         const vs = clamp(deta, -260, 150) + b.vx * slope;
         b.vy += (vs - b.vy) * Math.min(1, 9 * DT);
-        const uw = (this.u[i] + this.u[Math.min(n, i + 1)]) / 2;
-        // mostly the real slope, partly the moon's own pull, so the hull answers the thumb at once
-        const lift = clamp((this.lerp(this.phi, b.x + 9) - this.lerp(this.phi, b.x - 9)) / 18, -1.6, 1.6);
-        const push = slope * 0.65 + lift * 0.45;
-        b.vx += -SURF * push / (1 + push * push) * DT;
-        b.vx += (uw * 0.12 - b.vx) * 1.25 * DT;
+        b.vx += this.tow(b) * DT; b.vx = clamp(b.vx, -BOAT_MAX, BOAT_MAX);
         if (b.wet === 0 && b.air > 0.12) this.emit('splash', b.x, e, Math.abs(b.vy) + b.air * 100);
         b.wet = 1;
-      } else b.wet = 0;
+      } else { b.wet = 0; if (b.vy > 45) b.vy = 45; b.vx *= 1 - 0.8 * DT; }   // the boat rides the sea; it is never flung off it
     }
     // ground contact
     if (b.y <= gnd + 0.5) {
@@ -397,7 +384,7 @@ export class Sim {
       if (dx * dx + dy * dy < 24 * 24) { this.stars[i] = 1; this.emit('star', st[i][0], st[i][1], i); }
     }
     for (const o of this.urch) {
-      const dx = o.x - cx, dy = (o.fl ? o.y + 9 : o.y) - cy;
+      const dx = o.x - cx, dy = o.y - cy;
       if (dx * dx + dy * dy < 19 * 19) return this.lose('urchin');
     }
     if (this.lava.length && b.y < this.ground(b.x) + 2.5) {
@@ -409,7 +396,7 @@ export class Sim {
     }
     const g = this.L.goal;
     if (Math.abs(b.x - g[0]) < 16 && Math.abs(b.y - g[1]) < 36) {
-      if (this.starCount() >= (this.L.need ?? 1)) { this.state = 'won'; this.emit('won', g[0], g[1]); }
+      if (this.starCount() >= (this.L.need ?? 0)) { this.state = 'won'; this.emit('won', g[0], g[1]); }
       else if (!(this.t - this.asked < 1.5)) { this.asked = this.t; this.emit('need', g[0], g[1]); }   // a lamp needs a star to burn
     }
   }

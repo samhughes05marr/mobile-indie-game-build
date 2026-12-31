@@ -69,7 +69,6 @@ export class Sound {
       case 'freeze': for (let i = 0; i < 6; i++) this.pluck(1500 + Math.random() * 2600, 0.05, i * 0.022, 0.35, 0.3); this.hiss(0.4, 6500, 0.35, 'highpass', 2500); break;
       case 'thaw': this.hiss(0.4, 700, 0.5, 'bandpass', 1500); break;
       case 'lost': this.hiss(0.8, 900, 0.5, 'lowpass', 120); this.thump(0.6, 120); this.pluck(this.note(2), 0.16, 0.05); this.pluck(this.note(0), 0.16, 0.2); break;
-      case 'need': this.pluck(this.note(6), 0.16); this.pluck(this.note(4), 0.16, 0.16); break;
       case 'won': [0, 2, 4, 5, 7, 9].forEach((n, i) => this.pluck(this.note(n + 5), 0.2, i * 0.11, 2.2)); break;
     }
   }

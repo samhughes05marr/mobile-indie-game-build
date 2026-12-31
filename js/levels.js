@@ -1,97 +1,61 @@
-// LEVEL DATA ONLY. To add a level, append an entry to a landscape's `levels`, then run
+// LEVEL DATA ONLY. Every level fits on one screen. To add one, append an entry to a landscape's `levels`, then run
 //   node tools/solve.mjs <id>      (e.g. 2-6) to prove it can be finished and to record its hint.
 //
-// Units: y is UP from the sea floor; the screen is 390 wide; the calm sea usually sits near 170.
-//   w        width of the level (390 = one screen; wider levels scroll)
+// Units: y is UP from the sea floor. The boat rides at about the water's height; a wall blocks it unless the sea lifts it over.
+//   w        width shown (390 normal, up to 520 for busier levels)     tip: one short line of guidance
 //   sea      starting water level.   pools: [[x0,x1,level]] stretches that start at another level
 //   ground   [[x,height], ...] left to right.   boat: [x]   goal: [x, dock height]
-//   stars    [[x,y] x3]   need: how many the lamp needs (default 1)   buoys: [x, ...] checkpoints
-//   arches   [[x0,x1,bottom,top]]    urchins: [[x,y]] or [[x,y,'float']]
+//   star     [x,y] one optional star
+//   arches   [[x0,x1,bottom,top]]    urchins: [[x,y]] or [[x,y,bob height,seconds,phase]]
 //   bells    [{x,y,latch}] ring while the water stands at y (latch: stays rung)
 //   gates    [{x,top,bell,invert}]   stone gates worked by a bell
-//   leaks    [{x,to,rate}]           cracks that move water from x to `to`
+//   leaks    [{x,to,rate,w}]         cracks that move water from x to `to`
 //   frost    true: tap to freeze     lava: [{x:[a,b],swell,remelt}]
-//   moon2    {x:[a,b],period,phase,pull}  the wanderer, a moon with its own mind
+//   moon2    {x:[a,b],period,phase,lift}  the wanderer: it heaves the sea, but the boat ignores it
 //   watch    [x, ...] water levels the solver should pay attention to
 
 export const LANDS = [
   { id: 'shallows', name: 'The Shallows', levels: [
-    { id: '1-1', name: 'Lean', sea: 170, ground: [[0, 130], [40, 78], [340, 78], [390, 130]], boat: [80], goal: [330, 145],
-      stars: [[150, 168], [215, 152], [275, 136]] },
-    { id: '1-2', name: 'Over the Bar', w: 620, sea: 170, ground: [[0, 60], [140, 60], [162, 148], [182, 150], [204, 60], [360, 60], [386, 200], [406, 204], [428, 60], [620, 66]], boat: [60], goal: [572, 145],
-      stars: [[172, 218], [290, 90], [396, 266]] },
-    { id: '1-3', name: 'High and Low', w: 640, sea: 170, ground: [[0, 120], [40, 70], [330, 70], [380, 24], [440, 24], [480, 80], [640, 96]], boat: [70], goal: [595, 145],
-      stars: [[200, 286], [410, 78], [520, 232]] },
-    { id: '1-4', name: 'Both Ways', w: 1000, sea: 170, ground: [[0, 90], [120, 70], [250, 70], [300, 188], [330, 188], [370, 60], [560, 60], [600, 214], [640, 214], [690, 60], [820, 60], [850, 165], [1000, 175]], boat: [450], goal: [945, 196],
-      stars: [[80, 130], [620, 288], [760, 88]], buoys: [450, 755] },
-    { id: '1-5', name: 'The Shelf', w: 880, sea: 170, ground: [[0, 150], [50, 64], [215, 64], [235, 178], [262, 178], [285, 64], [430, 64], [446, 196], [560, 190], [574, 110], [700, 110], [714, 232], [738, 224], [880, 230]], boat: [90], goal: [815, 244],
-      stars: [[55, 118], [350, 92], [500, 276]], buoys: [355, 635] },
+    { id: '1-1', name: 'Follow Me', tip: 'Drag the moon. The boat follows.', sea: 150, ground: [[0, 70], [390, 74]], boat: [80], goal: [318, 146] },
+    { id: '1-2', name: 'Up', tip: 'Lift the moon to lift the sea.', sea: 140, ground: [[0, 60], [160, 60], [180, 190], [212, 190], [232, 60], [390, 60]], boat: [75], goal: [330, 136] },
+    { id: '1-3', name: 'Down', tip: 'Lower it to slip underneath.', sea: 165, ground: [[0, 60], [390, 60]], boat: [75], goal: [335, 150], arches: [[165, 235, 158, 330]] },
+    { id: '1-4', name: 'Under and Over', tip: 'The star is a bonus. Take it or leave it.', w: 430, sea: 155, ground: [[0, 60], [250, 60], [268, 176], [296, 176], [314, 60], [430, 60]], boat: [55], goal: [378, 142], arches: [[125, 185, 160, 320]], star: [282, 262] },
+    { id: '1-5', name: 'High Harbour', tip: 'Bring the sea with you.', w: 430, sea: 150, ground: [[0, 60], [140, 60], [156, 130], [230, 130], [246, 200], [430, 204]], boat: [60], goal: [372, 222], star: [70, 84] },
   ] },
   { id: 'undercroft', name: 'The Undercroft', levels: [
-    { id: '2-1', name: 'Mind Your Head', w: 780, sea: 165, ground: [[0, 60], [720, 60], [780, 90]], boat: [70], goal: [730, 130], arches: [[210, 300, 160, 330], [470, 610, 150, 330]],
-      stars: [[130, 210], [385, 212], [540, 88]], buoys: [385] },
-    { id: '2-2', name: 'Spines', w: 900, sea: 170, ground: [[0, 110], [40, 60], [170, 60], [200, 96], [230, 60], [840, 60], [900, 90]], boat: [80], goal: [848, 140], urchins: [[200, 112], [330, 200], [330, 226], [330, 252], [450, 78], [640, 80], [640, 200], [640, 226]],
-      stars: [[200, 208], [330, 102], [545, 220]], buoys: [265, 540] },
-    { id: '2-3', name: 'Duck and Climb', w: 820, sea: 168, ground: [[0, 60], [330, 60], [362, 196], [392, 196], [424, 60], [760, 60], [820, 100]], boat: [70], goal: [770, 130], arches: [[180, 262, 152, 300], [500, 600, 150, 320]],
-      stars: [[222, 90], [377, 252], [680, 210]], buoys: [310, 460] },
-    { id: '2-4', name: 'Drifters', w: 780, sea: 168, ground: [[0, 60], [250, 60], [280, 168], [300, 168], [330, 60], [500, 60], [530, 186], [560, 186], [590, 60], [780, 70]], boat: [60], goal: [730, 135], urchins: [[190, 160, 'float'], [430, 160, 'float']],
-      stars: [[290, 236], [410, 90], [640, 100]], buoys: [350] },
-    { id: '2-5', name: 'The Throat', w: 1180, sea: 170, ground: [[0, 60], [260, 60], [300, 150], [420, 150], [460, 40], [600, 40], [640, 200], [670, 200], [710, 60], [1120, 60], [1180, 100]], boat: [60], goal: [1130, 135],
-      arches: [[130, 220, 154, 320], [330, 400, 222, 360], [790, 930, 168, 330]], urchins: [[560, 60], [560, 200], [860, 70], [1030, 160, 'float']],
-      stars: [[175, 92], [530, 128], [655, 246]], buoys: [250, 480, 740] },
+    { id: '2-1', name: 'Prickly', tip: 'Urchins sink you. Go around.', w: 400, sea: 150, ground: [[0, 60], [150, 60], [180, 116], [220, 116], [250, 60], [400, 60]], boat: [65], goal: [345, 142], urchins: [[200, 130]], star: [200, 236] },
+    { id: '2-2', name: 'Low Ceiling', w: 400, sea: 160, ground: [[0, 60], [400, 60]], boat: [60], goal: [348, 146], arches: [[170, 230, 196, 340]], urchins: [[185, 188], [215, 188]], star: [290, 236] },
+    { id: '2-3', name: 'Over, Under', w: 460, sea: 155, ground: [[0, 60], [130, 60], [150, 130], [180, 130], [200, 60], [460, 60]], boat: [55], goal: [408, 142], urchins: [[165, 153], [300, 178], [300, 204], [300, 230]], star: [232, 92] },
+    { id: '2-4', name: 'Bobbers', tip: 'Watch, then go.', w: 440, sea: 150, ground: [[0, 60], [440, 60]], boat: [50], goal: [388, 142], urchins: [[160, 150, 62, 4.2, 0], [275, 150, 62, 4.2, 0.5]], star: [218, 250] },
+    { id: '2-5', name: 'The Needle', w: 470, sea: 150, ground: [[0, 60], [175, 60], [190, 172], [262, 172], [277, 60], [470, 60]], boat: [60], goal: [418, 140], arches: [[190, 262, 246, 372]], urchins: [[350, 150, 50, 4, 0]], star: [120, 84] },
   ] },
   { id: 'stairs', name: 'The Stairs', levels: [
-    { id: '3-1', name: 'Ring for Entry', w: 720, sea: 165, ground: [[0, 70], [660, 70], [720, 90]], boat: [215], goal: [672, 135], bells: [{ x: 70, y: 214, latch: true }, { x: 480, y: 222, latch: true }], gates: [{ x: 300, top: 330, bell: 0 }, { x: 570, top: 330, bell: 1 }],
-      stars: [[40, 130], [150, 226], [385, 104]], buoys: [350] },
-    { id: '3-2', name: 'Carry Water', w: 860, sea: 165, ground: [[0, 210], [18, 210], [24, 120], [110, 120], [116, 198], [140, 198], [160, 60], [450, 60], [466, 192], [484, 192], [492, 122], [574, 122], [582, 192], [600, 192], [616, 60], [800, 60], [860, 90]], boat: [240], goal: [812, 130], pools: [[0, 116, 120], [475, 591, 122]], bells: [{ x: 66, y: 178 }, { x: 533, y: 176 }], gates: [{ x: 385, top: 330, bell: 0 }, { x: 700, top: 330, bell: 1 }],
-      stars: [[190, 96], [66, 234], [533, 256]], buoys: [425, 645], watch: [66, 533] },
-    { id: '3-3', name: 'The Sieve', w: 940, sea: 172, ground: [[0, 214], [14, 214], [20, 120], [106, 120], [112, 200], [134, 200], [150, 60], [330, 60], [352, 150], [382, 150], [404, 60], [530, 60], [546, 194], [562, 194], [570, 124], [660, 124], [668, 194], [684, 194], [700, 60], [880, 60], [940, 100]], boat: [250], goal: [890, 130], pools: [[0, 112, 120], [554, 676, 124]], bells: [{ x: 60, y: 168 }, { x: 615, y: 174 }], gates: [{ x: 460, top: 340, bell: 0 }, { x: 790, top: 340, bell: 1 }], leaks: [{ x: 90, to: 200, rate: 44 }, { x: 640, to: 720, rate: 44 }],
-      stars: [[178, 92], [366, 228], [735, 106]], buoys: [500], watch: [60, 615] },
-    { id: '3-4', name: 'Lift', w: 700, sea: 165, ground: [[0, 60], [190, 60], [204, 206], [222, 206], [236, 130], [396, 130], [410, 268], [428, 268], [442, 190], [610, 190], [626, 244], [700, 244]], boat: [70], goal: [662, 256], pools: [[213, 419, 200], [419, 620, 246]],
-      stars: [[130, 88], [316, 288], [526, 218]], buoys: [300, 510], watch: [316, 526] },
-    { id: '3-5', name: 'Two Bells', w: 980, sea: 168, ground: [[0, 60], [300, 60], [330, 160], [360, 160], [390, 60], [620, 60], [634, 208], [652, 208], [660, 130], [744, 130], [752, 208], [770, 208], [784, 60], [930, 60], [980, 90]], boat: [170], goal: [935, 130], pools: [[643, 761, 130]],
-      bells: [{ x: 45, y: 216, latch: true }, { x: 702, y: 184 }], gates: [{ x: 270, top: 340, bell: 0 }, { x: 850, top: 340, bell: 1 }], arches: [[440, 520, 154, 320]],
-      stars: [[110, 206], [480, 90], [702, 268]], buoys: [345, 560], watch: [702] },
+    { id: '3-1', name: 'Ring the Bell', tip: 'Lift the sea to the bell.', w: 420, sea: 140, ground: [[0, 60], [420, 60]], boat: [150], goal: [365, 138], bells: [{ x: 65, y: 202, latch: true }], gates: [{ x: 260, top: 380, bell: 0 }], star: [190, 92] },
+    { id: '3-2', name: 'Dry Dock', tip: 'No water, no boat. Pour some over the wall.', w: 440, sea: 150, ground: [[0, 60], [130, 60], [142, 176], [160, 176], [172, 90], [262, 90], [274, 176], [292, 176], [304, 60], [440, 60]], boat: [60], goal: [386, 142], pools: [[151, 283, 90]], star: [217, 112], watch: [217] },
+    { id: '3-3', name: 'The Bowl', tip: 'A bowl keeps what you pour in it.', w: 440, sea: 145, ground: [[0, 190], [12, 190], [20, 110], [92, 110], [100, 190], [118, 190], [134, 60], [440, 60]], boat: [190], goal: [390, 140], pools: [[0, 109, 112]], bells: [{ x: 56, y: 154 }], gates: [{ x: 285, top: 380, bell: 0 }], star: [56, 230], watch: [56] },
+    { id: '3-4', name: 'Locks', w: 460, sea: 140, ground: [[0, 60], [120, 60], [134, 182], [150, 182], [162, 116], [262, 116], [276, 232], [292, 232], [304, 180], [460, 180]], boat: [55], goal: [405, 206], pools: [[142, 284, 118], [284, 460, 182]], star: [212, 214], watch: [212, 380] },
+    { id: '3-5', name: 'The Sieve', tip: 'This bowl leaks.', w: 460, sea: 150, ground: [[0, 196], [12, 196], [20, 110], [92, 110], [100, 190], [118, 190], [134, 60], [460, 60]], boat: [200], goal: [410, 140], pools: [[0, 109, 112]], bells: [{ x: 56, y: 140 }], gates: [{ x: 300, top: 380, bell: 0 }], leaks: [{ x: 74, to: 170, rate: 48 }], star: [230, 86], watch: [56] },
   ] },
   { id: 'white', name: 'The White', levels: [
-    { id: '4-1', name: 'Hold Still', w: 560, sea: 165, frost: true, ground: [[0, 60], [500, 60], [560, 90]], boat: [215], goal: [515, 130], bells: [{ x: 64, y: 220 }], gates: [{ x: 372, top: 330, bell: 0 }],
-      stars: [[140, 230], [290, 90], [445, 92]], buoys: [415] },
-    { id: '4-2', name: 'Cold Shelf', w: 720, sea: 165, frost: true, ground: [[0, 60], [200, 60], [214, 186], [400, 172], [416, 60], [660, 60], [720, 90]], boat: [90], goal: [670, 130], leaks: [{ x: 312, w: 30, rate: 900, to: 30 }], urchins: [[560, 192]],
-      stars: [[60, 92], [250, 266], [560, 92]], buoys: [470] },
-    { id: '4-3', name: 'Ski Jump', w: 800, sea: 165, frost: true, ground: [[0, 60], [250, 60], [268, 196], [288, 200], [296, 126], [364, 126], [374, 150], [390, 148], [412, 60], [740, 60], [800, 90]], boat: [90], goal: [750, 130], pools: [[280, 376, 127]], urchins: [[332, 128]], leaks: [{ x: 300, w: 54, rate: 170, to: 40 }],
-      stars: [[190, 112], [330, 212], [620, 92]], buoys: [215, 510] },
-    { id: '4-4', name: 'Thin Ice', w: 1000, sea: 168, frost: true, ground: [[0, 60], [500, 60], [530, 176], [556, 176], [586, 60], [940, 60], [1000, 100]], boat: [190], goal: [950, 130], arches: [[236, 288, 188, 320], [690, 780, 162, 320]], urchins: [[640, 160, 'float'], [860, 160, 'float']], bells: [{ x: 64, y: 206 }], gates: [{ x: 378, top: 340, bell: 0 }],
-      stars: [[270, 122], [543, 232], [735, 106]], buoys: [460, 610] },
-    { id: '4-5', name: 'Glacier Stair', w: 1120, sea: 168, frost: true, ground: [[0, 60], [210, 60], [224, 216], [246, 216], [260, 130], [470, 130], [484, 250], [506, 250], [520, 170], [700, 170], [712, 212], [728, 212], [756, 70], [1060, 70], [1120, 100]], boat: [70], goal: [1070, 135], pools: [[235, 495, 196], [495, 720, 204], [720, 1120, 160]],
-      bells: [{ x: 632, y: 226 }], gates: [{ x: 798, top: 340, bell: 0 }], urchins: [[870, 76]],
-      stars: [[365, 156], [495, 296], [960, 96]], buoys: [330, 560, 900], watch: [365, 640] },
+    { id: '4-1', name: 'Hold Still', tip: 'Tap to freeze the sea. The boat can still move. Tap to thaw.', w: 480, sea: 145, frost: true, ground: [[0, 60], [480, 60]], boat: [130], goal: [430, 140], bells: [{ x: 65, y: 212 }], gates: [{ x: 320, top: 380, bell: 0 }], star: [170, 226] },
+    { id: '4-2', name: 'Stopped Leak', w: 460, sea: 150, frost: true, ground: [[0, 196], [12, 196], [20, 110], [92, 110], [100, 186], [118, 186], [134, 60], [460, 60]], boat: [190], goal: [410, 140], pools: [[0, 109, 112]], bells: [{ x: 56, y: 150 }], gates: [{ x: 340, top: 380, bell: 0 }], leaks: [{ x: 68, w: 14, to: 170, rate: 240 }], star: [56, 232], watch: [56] },
+    { id: '4-3', name: 'Caught Mid-Bob', tip: 'Ice holds everything.', w: 460, sea: 150, frost: true, ground: [[0, 60], [460, 60]], boat: [50], goal: [410, 140], urchins: [[150, 146, 60, 1.9, 0], [235, 146, 60, 1.9, 0.33], [320, 146, 60, 1.9, 0.66]], star: [278, 86] },
+    { id: '4-4', name: 'The Right Moment', w: 500, sea: 145, frost: true, ground: [[0, 60], [500, 60]], boat: [140], goal: [450, 140], bells: [{ x: 60, y: 204 }], gates: [{ x: 262, top: 380, bell: 0 }], urchins: [[345, 140, 58, 3.4, 0]], star: [215, 86] },
+    { id: '4-5', name: 'Frozen Fall', w: 500, sea: 150, frost: true, ground: [[0, 60], [120, 60], [134, 186], [152, 186], [164, 100], [300, 100], [314, 186], [332, 186], [346, 60], [500, 60]], boat: [55], goal: [450, 140], pools: [[143, 323, 100]], leaks: [{ x: 180, w: 104, to: 30, rate: 130 }], urchins: [[210, 104], [255, 104]], star: [232, 236], watch: [232] },
   ] },
   { id: 'embers', name: 'The Embers', levels: [
-    { id: '5-1', name: 'Quench', w: 820, sea: 162, ground: [[0, 60], [170, 60], [200, 150], [330, 150], [350, 60], [470, 60], [496, 160], [650, 160], [672, 60], [760, 60], [820, 90]], boat: [80], goal: [770, 125], lava: [{ x: [206, 326] }, { x: [502, 646] }], pools: [[200, 330, 150], [496, 650, 160]],
-      stars: [[40, 90], [266, 218], [574, 232]], buoys: [410] },
-    { id: '5-2', name: 'New Ground', w: 640, sea: 165, ground: [[0, 60], [250, 60], [262, 176], [282, 176], [290, 156], [330, 156], [338, 70], [470, 70], [486, 198], [640, 204]], boat: [70], goal: [590, 214], lava: [{ x: [288, 332], swell: 34 }], pools: [[272, 480, 80]],
-      stars: [[160, 92], [310, 260], [410, 104]], watch: [410] },
-    { id: '5-3', name: 'Embers Wake', w: 860, sea: 162, ground: [[0, 60], [200, 60], [226, 156], [350, 156], [372, 60], [520, 60], [546, 160], [700, 160], [722, 60], [800, 60], [860, 90]], boat: [80], goal: [808, 125], lava: [{ x: [232, 346], remelt: 5 }, { x: [552, 696], remelt: 4 }], pools: [[226, 350, 156], [546, 700, 160]],
-      stars: [[290, 224], [446, 92], [624, 232]], buoys: [440] },
-    { id: '5-4', name: 'The Kiln', w: 820, sea: 166, ground: [[0, 60], [140, 60], [160, 150], [240, 150], [260, 60], [420, 60], [436, 200], [454, 200], [462, 120], [560, 120], [568, 200], [588, 200], [604, 60], [760, 60], [820, 90]], boat: [330], goal: [770, 125], lava: [{ x: [164, 236] }, { x: [466, 556] }], pools: [[160, 240, 150], [445, 578, 120]],
-      bells: [{ x: 50, y: 206, latch: true }, { x: 512, y: 178 }], gates: [{ x: 400, top: 340, bell: 0 }, { x: 680, top: 340, bell: 1 }],
-      stars: [[90, 92], [340, 92], [512, 262]], buoys: [330], watch: [512] },
-    { id: '5-5', name: 'Crucible', w: 1240, sea: 168, ground: [[0, 60], [230, 60], [252, 160], [380, 160], [400, 60], [600, 60], [614, 190], [634, 190], [644, 150], [700, 150], [708, 70], [830, 70], [844, 214], [866, 214], [886, 60], [1180, 60], [1240, 90]], boat: [60], goal: [1190, 130],
-      lava: [{ x: [256, 376], remelt: 6 }, { x: [642, 702], swell: 36 }], pools: [[252, 380, 160], [624, 855, 84]], arches: [[455, 540, 152, 320], [960, 1070, 164, 330]], urchins: [[150, 160, 'float'], [780, 86], [1015, 74]],
-      stars: [[316, 226], [498, 90], [855, 248]], buoys: [425, 575, 920], watch: [770] },
+    { id: '5-1', name: 'Quench', tip: 'Water turns lava to stone.', w: 430, sea: 150, ground: [[0, 60], [130, 60], [146, 162], [270, 162], [286, 60], [430, 60]], boat: [60], goal: [380, 140], lava: [{ x: [152, 264] }], pools: [[146, 270, 162]], star: [208, 240] },
+    { id: '5-2', name: 'Send the Sea First', w: 450, sea: 160, ground: [[0, 60], [120, 60], [134, 186], [152, 186], [164, 100], [270, 100], [284, 186], [302, 186], [316, 60], [450, 60]], boat: [60], goal: [398, 146], lava: [{ x: [166, 268] }], pools: [[143, 293, 100]], star: [217, 124], watch: [217] },
+    { id: '5-3', name: 'New Ground', tip: 'Some stone swells as it cools.', w: 460, sea: 150, ground: [[0, 190], [12, 190], [20, 104], [100, 104], [106, 116], [140, 116], [150, 60], [460, 60]], boat: [262], goal: [410, 140], lava: [{ x: [106, 140], swell: 62, boil: 6 }], pools: [[0, 140, 106]], bells: [{ x: 56, y: 148 }], gates: [{ x: 310, top: 380, bell: 0 }], star: [56, 222], watch: [56] },
+    { id: '5-4', name: 'Embers Wake', tip: 'This stone will not stay cool.', w: 470, sea: 150, ground: [[0, 60], [110, 60], [126, 166], [216, 166], [232, 60], [286, 60], [302, 166], [376, 166], [390, 60], [470, 60]], boat: [50], goal: [430, 140], lava: [{ x: [132, 210], remelt: 3 }, { x: [308, 370], remelt: 3 }], pools: [[126, 216, 166], [302, 376, 166]], star: [260, 84] },
+    { id: '5-5', name: 'The Kiln', w: 500, sea: 155, ground: [[0, 190], [12, 190], [20, 110], [92, 110], [100, 178], [116, 178], [132, 60], [330, 60], [344, 172], [360, 172], [370, 112], [428, 112], [440, 60], [500, 60]], boat: [190], goal: [466, 146], lava: [{ x: [372, 426] }], pools: [[0, 108, 112], [352, 436, 112], [436, 500, 150]], bells: [{ x: 56, y: 146 }], gates: [{ x: 262, top: 380, bell: 0 }], star: [56, 226], watch: [56, 400] },
   ] },
   { id: 'eclipse', name: 'The Eclipse', levels: [
-    { id: '6-1', name: 'The Wanderer', w: 720, sea: 165, ground: [[0, 60], [660, 60], [720, 100]], boat: [195], goal: [674, 135], arches: [[280, 340, 152, 300], [500, 570, 150, 300]], moon2: { x: [40, 640], period: 13, phase: 0.8, pull: 0.62 },
-      stars: [[40, 206], [310, 86], [430, 262]], buoys: [420] },
-    { id: '6-2', name: 'Syzygy', w: 480, sea: 170, ground: [[0, 60], [230, 60], [246, 286], [268, 286], [284, 60], [430, 60], [480, 90]], boat: [90], goal: [435, 125], moon2: { x: [60, 330], period: 8, phase: 0, pull: 0.7 },
-      stars: [[50, 100], [257, 336], [350, 92]] },
-    { id: '6-3', name: 'Bell-Ringer', w: 760, sea: 168, ground: [[0, 60], [330, 60], [356, 180], [380, 180], [406, 60], [700, 60], [760, 90]], boat: [120], goal: [710, 125], moon2: { x: [40, 520], period: 12, phase: 0.75, pull: 0.72 }, bells: [{ x: 60, y: 212 }, { x: 470, y: 212 }], gates: [{ x: 250, top: 340, bell: 0 }, { x: 600, top: 340, bell: 1 }], 
-      stars: [[190, 92], [368, 252], [540, 92]], buoys: [310] },
-    { id: '6-4', name: 'Frost and Fire', w: 900, sea: 166, frost: true, ground: [[0, 60], [220, 60], [244, 158], [390, 158], [412, 60], [560, 60], [574, 262], [596, 262], [612, 60], [840, 60], [900, 90]], boat: [80], goal: [850, 125], moon2: { x: [120, 780], period: 14, phase: 0.6, pull: 0.6 }, lava: [{ x: [248, 386], remelt: 4 }], pools: [[244, 390, 158]], urchins: [[720, 76], [720, 196]],
-      stars: [[317, 232], [585, 306], [470, 90]], buoys: [440, 640] },
-    { id: '6-5', name: 'First Light', w: 1500, sea: 170, frost: true, ground: [[0, 60], [250, 60], [264, 214], [282, 214], [290, 130], [390, 130], [398, 210], [418, 210], [434, 60], [640, 60], [662, 160], [790, 160], [812, 60], [980, 60], [996, 240], [1018, 240], [1034, 60], [1440, 60], [1500, 90]], boat: [70], goal: [1450, 145],
-      moon2: { x: [200, 1300], period: 20, phase: 0.6, pull: 0.62 }, pools: [[273, 408, 130], [662, 790, 160]], bells: [{ x: 340, y: 188 }], gates: [{ x: 500, top: 340, bell: 0 }], lava: [{ x: [666, 786], remelt: 5 }], arches: [[1120, 1230, 168, 330]], urchins: [[560, 160, 'float'], [1175, 74], [1320, 160, 'float']],
-      stars: [[340, 262], [726, 236], [1007, 274]], buoys: [460, 850, 1070], watch: [340] },
+    { id: '6-1', name: 'The Wanderer', tip: 'The red moon lifts the sea too, but the boat only follows you.', w: 430, sea: 145, ground: [[0, 60], [200, 60], [216, 236], [240, 236], [256, 60], [430, 60]], boat: [70], goal: [380, 138], moon2: { x: [60, 370], period: 14, phase: 0.75, lift: 95 }, star: [330, 84] },
+    { id: '6-2', name: 'Syzygy', tip: 'Two moons lift higher than one.', w: 450, sea: 140, ground: [[0, 60], [215, 60], [230, 318], [250, 318], [265, 60], [450, 60]], boat: [80], goal: [400, 134], moon2: { x: [70, 380], period: 14, phase: 0.75, lift: 200 }, star: [60, 84] },
+    { id: '6-3', name: 'Bell-Ringer', tip: 'Let it do your ringing.', w: 480, sea: 145, ground: [[0, 60], [480, 60]], boat: [190], goal: [432, 138], moon2: { x: [50, 430], period: 16, phase: 0, lift: 130 }, bells: [{ x: 60, y: 186 }], gates: [{ x: 300, top: 380, bell: 0 }], star: [380, 246] },
+    { id: '6-4', name: 'Stolen Tide', w: 480, sea: 145, frost: true, ground: [[0, 60], [215, 60], [230, 326], [250, 326], [265, 60], [480, 60]], boat: [80], goal: [432, 136], moon2: { x: [50, 430], period: 12, phase: 0.75, lift: 215 }, urchins: [[350, 150, 50, 3.6, 0]], star: [300, 84] },
+    { id: '6-5', name: 'First Light', tip: 'Everything you know.', w: 520, sea: 150, frost: true, ground: [[0, 60], [270, 60], [286, 166], [346, 166], [362, 60], [520, 60]], boat: [150], goal: [472, 140], moon2: { x: [50, 470], period: 18, phase: 0.4, lift: 90 }, lava: [{ x: [290, 342], boil: 12 }], pools: [[278, 354, 166]], bells: [{ x: 60, y: 192 }], gates: [{ x: 240, top: 380, bell: 0 }], urchins: [[415, 150, 50, 4, 0]], star: [316, 240] },
   ] },
 ];
-export const LEVELS = LANDS.flatMap((l, i) => l.levels.map((lv, j) => Object.assign(lv, { land: l.id, landIndex: i, index: i * 5 + j })));
+export const LEVELS = LANDS.flatMap((l, i) => l.levels.map((lv, j) => Object.assign(lv, { land: l.id, landIndex: i, index: i * 5 + j, stars: lv.star ? [lv.star] : [] })));

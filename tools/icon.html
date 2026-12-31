@@ -1,10 +1,10 @@
 <!doctype html><body style="margin:0"><canvas id=c></canvas><script type=module>
 // the app icon, drawn with the game's own brushes
 import {Renderer} from '../js/render.js'; import {Sim} from '../js/sim.js';
-const px=+new URLSearchParams(location.search).get('px'); const L={id:'0-0',w:390,sea:150,ground:[[0,20],[390,20]],boat:[285],goal:[-900,0],stars:[]};
-const cv=document.getElementById('c'); cv.style.cssText=`width:${px}px;height:${px}px;display:block`; const r=new Renderer(cv); r.resize(px,px,1); r.pad=-22; r.setLevel(L,'shallows');
-const s=new Sim(L); s.setMoon(140,372); for(let i=0;i<70;i++){s.boat.x=285;s.boat.vx=0;s.step()} s.mx=s.moon.x=140; s.moon.y=292; r.time=1;
+const px=+new URLSearchParams(location.search).get('px'); const L={id:'0-0',w:390,sea:150,ground:[[0,20],[390,20]],boat:[195],goal:[-900,0],stars:[]};
+const cv=document.getElementById('c'); cv.style.cssText=`width:${px}px;height:${px}px;display:block`; const r=new Renderer(cv); r.resize(px,px,1); r.padFix=()=>-62; r.setLevel(L,'shallows'); r.tether=()=>{};
+const s=new Sim(L); s.setMoon(195,300); for(let i=0;i<150;i++)s.step(); r.time=1;
 const m=r.moon.bind(r), b=r.boat.bind(r);
-r.moon=(c,x,y,...a)=>{c.save();c.translate(x,y);c.scale(2.35,2.35);c.translate(-x,-y);const q=s.moon.y;m(c,x,y,...a);c.restore()};
-r.boat=(c,x,y,a,v)=>b(c,x,y,a,v,2.3); r.blink=9; const sf=s.surf.bind(s); r.draw(s,0); document.title='ready';
+r.moon=(c,x,y,...a)=>{c.save();c.translate(x,y-34);c.scale(1.95,1.95);c.translate(-x,-y);const q=s.moon.y;m(c,x,y,...a);c.restore()};
+r.boat=(c,x,y,a,v)=>b(c,x,y,a,v,2.1); r.blink=9; const sf=s.surf.bind(s); r.draw(s,0); document.title='ready';
 </script>

@@ -1,5 +1,5 @@
 // Everything you see, drawn in code. Reads the simulation, never changes it.
-import { DX, VIEW_W, lineAt, groundOf, pullOf, FREEZE_T } from './sim.js';
+import { DX, GAP, lineAt, groundOf } from './sim.js';
 import { INKS, HULL, LAMP } from './palettes.js';
 
 const TAU = Math.PI * 2;
@@ -13,20 +13,25 @@ export class Renderer {
     this.blink = 0; this.level = null; this.ghost = null;
   }
   resize(w, h, dpr) {
-    this.pw = w; this.ph = h;
+    this.pw = w; this.ph = h; this.rawDpr = dpr;
     this.dpr = Math.min(dpr || 1, 2.5);
-    this.s = w / VIEW_W;                                   // css px per unit
+    this.vw = this.level ? this.level.w || 390 : 390;       // the whole level fits across the screen
+    this.s = w / this.vw;                                  // css px per unit
     this.H = h / this.s;                                   // units tall
-    this.pad = Math.max(0, Math.min(90, (this.H - 660) * 0.42));   // lift the world on taller phones
+    this.pad = Math.max(30, (this.H - 625) * 0.5);         // deep ground below: room for a thumb and a line of guidance
     this.cv.width = Math.round(w * this.dpr); this.cv.height = Math.round(h * this.dpr);
     this.k = this.s * this.dpr;
-    if (this.level) this.setLevel(this.level, this.landId);
+    if (this.level) this.paint();
   }
   Y(y) { return this.H - this.pad - y; }                   // world y-up -> screen units
 
   setLevel(level, landId) {
     this.level = level; this.landId = landId; this.I = INKS[landId];
     this.parts.length = 0; this.rings.length = 0; this.beam = 0; this.ghost = null;
+    if (this.pw) this.resize(this.pw, this.ph, this.rawDpr);
+  }
+  paint() {
+    const level = this.level; if (this.padFix != null) this.pad = this.padFix(this.H);
     this.terrain = this.paintTerrain(level);
     this.back = this.paintBack(level);
   }
@@ -41,10 +46,11 @@ export class Renderer {
 
   // --- static layers -------------------------------------------------------
   paintBack(level) {
-    const I = this.I, w = VIEW_W + 160, h = this.H, R = rand(hash(level.id) ^ 99);
+    const I = this.I, w = this.vw + 160, h = this.H, R = rand(hash(level.id) ^ 99);
     const [cv, c] = this.layer(w, h);
     const base = this.Y(level.sea) + 6;
     const L = this.landId;
+    c.fillStyle = I.moon; for (let i = 0; i < 46; i++) { const q = R(); c.globalAlpha = 0.25 + R() * 0.5; c.beginPath(); c.arc(R() * w, Math.pow(R(), 1.3) * base * 0.8, 0.6 + q * q * 1.5, 0, TAU); c.fill(); } c.globalAlpha = 1;   // night sky
     const band = (col, yy, amp, step, f) => {
       c.fillStyle = col; c.beginPath(); c.moveTo(0, h);
       for (let x = 0; x <= w; x += step) f(x, yy, amp);
@@ -99,7 +105,7 @@ export class Renderer {
   }
 
   paintTerrain(level) {
-    const I = this.I, w = level.w || VIEW_W, h = this.H, R = rand(hash(level.id)), Y = y => this.Y(y);
+    const I = this.I, w = level.w || 390, h = this.H, R = rand(hash(level.id)), Y = y => this.Y(y);
     const [cv, c] = this.layer(w, h);
     const g = groundOf(level);
     const busy = x => Math.abs(x - level.goal[0]) < 34 || (level.gates || []).some(o => Math.abs(o.x - x) < 26) || (level.bells || []).some(o => Math.abs(o.x - x) < 20) || (level.lava || []).some(o => x > o.x[0] - 14 && x < o.x[1] + 14);
@@ -196,7 +202,6 @@ export class Renderer {
       case 'freeze': this.ring(e.x, e.y + 8, '#ffffff', 330, 0.55); break;
       case 'thaw': this.puff(e.x, e.y + 8, 8, { v: 80, col: '#ffffff' }); break;
       case 'lost': this.puff(e.x, e.y + 10, 20, { v: 170, col: HULL }); this.puff(e.x, e.y + 10, 8, { v: 120, col: LAMP }); this.shake = 6; break;
-      case 'need': this.ring(e.x, e.y + 100, I.foam, 40); this.asked = 1.4; break;
       case 'won': this.beam = 0.001; break;
     }
   }
@@ -205,31 +210,35 @@ export class Renderer {
   draw(sim, dt, o = {}) {
     const c = this.c, I = this.I, k = this.k, H = this.H; this.simRef = sim;
     this.time += dt; const T = this.time;
-    const cam = o.cam != null ? o.cam : sim.cam;
+    const cam = 0, VW = this.vw;
     let sx = 0, sy = 0;
     if (this.shake > 0.05) { sx = (Math.random() - 0.5) * this.shake * 2; sy = (Math.random() - 0.5) * this.shake * 2; this.shake *= Math.pow(0.02, dt * 2); }
     c.setTransform(k, 0, 0, k, 0, 0);
-    c.fillStyle = I.sky; c.fillRect(0, 0, VIEW_W, H);
+    c.fillStyle = I.sky; c.fillRect(0, 0, VW, H);
     const Y = y => H - this.pad - y;
-    const mx = sim.moon.x - cam, my = Y(sim.moon.y), p = pullOf(sim.moon.y), ice = sim.ice > 0;
+    const mx = sim.moon.x - cam, my = Y(sim.moon.y), p = Math.max(0, Math.min(1, sim.lift / 200)), ice = sim.ice > 0;
+    const strain = sim.gap > 0.25 && !ice ? sim.gap : 0, jx = strain ? Math.sin(T * 38) * 1.6 * strain : 0;
 
-    // halo: the lower the moon, the further its pull reaches
-    const hr = [150 + 150 * p, 98 + 92 * p, 58 + 46 * p];
+    const hr = [170, 112, 66];
     for (let i = 0; i < 3; i++) { c.fillStyle = I.halo[i]; c.beginPath(); c.arc(mx, my, hr[i] + Math.sin(T * 1.3 + i) * 2.5, 0, TAU); c.fill(); }
     if (sim.moon2) { c.strokeStyle = I.accent; c.lineWidth = 1.5; for (let i = 0; i < 3; i++) { c.globalAlpha = 0.5 - i * 0.14; c.beginPath(); c.arc(sim.moon2.x - cam, Y(sim.moon2.y), 40 + i * 22 + (T * 16 % 22), 0, TAU); c.stroke(); } c.globalAlpha = 1; }
 
-    c.drawImage(this.back.cv, -80 * (sim.w > VIEW_W ? cam / (sim.w - VIEW_W) : 0.5) - 40, 0, this.back.w, this.back.h);
+    c.drawImage(this.back.cv, -80 - (mx - VW / 2) * 0.06, 0, this.back.w, this.back.h);
 
     c.setTransform(k, 0, 0, k, (sx - cam) * k, sy * k);
     this.goalTower(c, sim, Y, dt);
     if (o.under) o.under(c, Y);
+    this.tether(c, sim, Y, mx, my, strain, ice);
     this.sea(c, sim, Y, cam, ice, mx + cam, p);
     this.drawBuoys(c, sim, Y);
     c.drawImage(this.terrain.cv, 0, 0, this.terrain.w, this.terrain.h);
     this.drawLava(c, sim, Y);
     this.mechanisms(c, sim, Y);
     this.drawStars(c, sim, Y);
-    for (const u of sim.urch) this.urchin(c, u.x, Y(u.fl ? u.y + 9 : u.y), u.fl);
+    for (const u of sim.urch) {
+      if (u.bob) { c.strokeStyle = I.foam; c.globalAlpha = 0.5; c.lineWidth = 1.6; c.setLineDash([1, 6]); c.lineCap = 'round'; c.beginPath(); c.moveTo(u.x, Y(u.y0 - u.bob)); c.lineTo(u.x, Y(u.y0 + u.bob)); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; }
+      this.urchin(c, u.x, Y(u.y), !!u.bob);
+    }
     if (sim.state !== 'lost') this.boat(c, sim.boat.x, Y(sim.boat.y), -sim.boat.a, sim.boat.vx);
     // particles
     for (let i = this.parts.length - 1; i >= 0; i--) {
@@ -243,21 +252,14 @@ export class Renderer {
     }
     if (sim.moon2) this.wanderer(c, sim.moon2.x, Y(sim.moon2.y));
     if (this.ghost) this.drawGhost(c, this.ghost, Y);
-    this.moon(c, sim.moon.x, my, sim, Y, dt, o);
+    this.moon(c, sim.moon.x + jx, my, sim, Y, dt, o, p, strain);
     c.setTransform(k, 0, 0, k, 0, 0);
-    if (sim.moon2) {                                            // which way the wanderer is, when out of view
-      const wx = sim.moon2.x - cam; if (wx < -20 || wx > VIEW_W + 20) {
-        const l = wx < 0, x = l ? 15 : VIEW_W - 15, y = Y(sim.moon2.y), far = Math.min(1, Math.abs(l ? wx : wx - VIEW_W) / 500), d = l ? -1 : 1;
-        c.fillStyle = I.foam; c.beginPath(); c.arc(x, y, 11.5 - far * 4, 0, TAU); c.fill(); c.fillStyle = I.accent; c.beginPath(); c.arc(x, y, 9 - far * 4, 0, TAU); c.fill();
-        c.beginPath(); c.moveTo(x + d * 13, y); c.lineTo(x + d * 7, y - 6); c.lineTo(x + d * 7, y + 6); c.fill();
-      }
-    }
     if (o.over) o.over(c, Y);
   }
 
   sea(c, sim, Y, cam, ice, mx, p) {
     const I = this.I, n = sim.n, z = sim.z, h = sim.h, T = this.time;
-    const i0 = Math.max(0, (cam / DX | 0) - 2), i1 = Math.min(n - 1, ((cam + VIEW_W) / DX | 0) + 3);
+    const i0 = Math.max(0, (cam / DX | 0) - 2), i1 = Math.min(n - 1, ((cam + this.vw) / DX | 0) + 3);
     const bottom = this.H + 4;
     const segs = []; let cur = null;
     for (let i = i0; i <= i1; i++) {
@@ -338,7 +340,7 @@ export class Renderer {
     // chains: which bell works which gate
     for (const g of sim.gates) {
       const b = sim.bells[g.d.bell], col = marks[g.d.bell % 3];
-      c.strokeStyle = b.on ? col : I.edge; c.globalAlpha = b.on ? 1 : 0.55; c.lineWidth = 2; c.setLineDash([2, 6]); c.lineDashOffset = b.on ? -T * 30 : 0;
+      c.strokeStyle = b.on ? col : I.edge; c.globalAlpha = b.on ? 1 : 0.9; c.lineWidth = 2.2; c.setLineDash([2, 6]); c.lineDashOffset = b.on ? -T * 30 : 0;
       const ty = Math.max(g.d.top, b.d.y) + 46;
       c.beginPath(); c.moveTo(b.d.x, Y(b.d.y + 20)); c.lineTo(b.d.x, Y(ty)); c.lineTo(g.d.x, Y(ty)); c.lineTo(g.d.x, Y(g.d.top)); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
     }
@@ -416,12 +418,6 @@ export class Renderer {
     for (let i = 0; i < 3; i++) { const a = (i * 2 + 0.6) / 6.2, b = a + 1 / 6.2, wa = 11 + 5 * a, wb = 11 + 5 * b, y0 = top + 10 + hgt * a, y1 = top + 10 + hgt * b; c.beginPath(); c.moveTo(x - wa, y0); c.lineTo(x + wa, y0); c.lineTo(x + wb, y1); c.lineTo(x - wb, y1); c.fill(); }
     c.fillStyle = I.ink; c.fillRect(x - 15, top + 7, 30, 5); c.fillRect(x - 9, top - 7, 18, 14); c.beginPath(); c.moveTo(x - 13, top - 6); c.lineTo(x, top - 19); c.lineTo(x + 13, top - 6); c.fill();
     c.fillStyle = won ? LAMP : I.sea2; c.fillRect(x - 6, top - 5, 12, 11);
-    if (!won && sim.L.stars.length) {                           // an empty star over the lamp until you carry one
-      const has = sim.starCount() >= (this.level.need ?? 1), T = this.time; if (this.asked > 0) this.asked -= dt;
-      const y = top - 38 + Math.sin(T * 2) * 2, j = this.asked > 0 ? Math.sin(T * 40) * 3 * this.asked : 0;
-      this.starShape(c, x + j, y, 12, 0); c.lineJoin = 'round';
-      if (has) { c.strokeStyle = I.ink; c.lineWidth = 5; c.stroke(); c.fillStyle = LAMP; c.fill(); } else { c.strokeStyle = I.foam; c.lineWidth = 2.4; c.setLineDash([4, 3]); c.stroke(); c.setLineDash([]); }
-    }
     if (!won) {                                                 // where to moor
       const f = (this.time * 0.8) % 1; c.strokeStyle = LAMP; c.lineWidth = 2.6; c.globalAlpha = 1 - f; c.beginPath(); c.ellipse(x, dock - 6, 14 + 20 * f, 8 + 12 * f, 0, 0, TAU); c.stroke(); c.globalAlpha = 1;
       c.setLineDash([5, 5]); c.lineWidth = 2; c.beginPath(); c.ellipse(x, dock - 6, 19, 12, 0, 0, TAU); c.stroke(); c.setLineDash([]);
@@ -444,21 +440,29 @@ export class Renderer {
     c.restore();
   }
 
-  moon(c, x, y, sim, Y, dt, o) {
-    const I = this.I, p = pullOf(sim.moon.y), r = 31, T = this.time, b = sim.boat;
-    // tug lines toward the sea
-    const sea = Y(sim.surf(sim.moon.x)); const ice = sim.ice > 0;
-    if (p > 0.04 && !ice && sea > y + r + 8) {
-      c.strokeStyle = I.moon; c.lineWidth = 2; c.lineCap = 'round'; c.setLineDash([1, 7]); c.lineDashOffset = T * 26 * (0.4 + p);
-      c.globalAlpha = 0.35 + 0.65 * p; for (const d of [-15, 0, 15]) { c.beginPath(); c.moveTo(x + d * 0.9, y + r + 5 - Math.abs(d) * 0.2); c.lineTo(x + d * (1 + p * 0.5), sea - 8); c.stroke(); } c.setLineDash([]); c.globalAlpha = 1;
+  // the line between the moon and the sea: the one thing the player must see
+  tether(c, sim, Y, x, y, strain, ice) {
+    const I = this.I, T = this.time, want = Y(sim.moon.y - GAP), sea = Y(sim.surf(sim.moon.x)), end = ice ? want : sea;
+    c.fillStyle = I.moon; c.globalAlpha = ice ? 0.1 : 0.2; c.beginPath(); c.moveTo(x - 17, y); c.lineTo(x + 17, y); c.lineTo(x + 40, end + 4); c.lineTo(x - 40, end + 4); c.fill();
+    c.globalAlpha = ice ? 0.35 : 0.9; c.strokeStyle = I.moon; c.lineWidth = 2.4; c.lineCap = 'round'; c.setLineDash([1, 8]); c.lineDashOffset = T * 30;
+    for (const d of [-1, 0, 1]) { c.beginPath(); c.moveTo(x + d * 14, y + 34 - Math.abs(d) * 5); c.lineTo(x + d * 32, end - 5); c.stroke(); }
+    if (strain) {                                             // not enough water: show how high it is trying to reach
+      c.globalAlpha = 0.9 * strain; c.strokeStyle = I.accent; c.lineWidth = 2.6; c.setLineDash([6, 6]); c.lineDashOffset = 0; c.beginPath(); c.moveTo(x - 40, want); c.lineTo(x + 40, want); c.stroke();
     }
+    c.setLineDash([]); c.globalAlpha = 1;
+  }
+
+  moon(c, x, y, sim, Y, dt, o, p = 0, strain = 0) {
+    const I = this.I, r = 31, T = this.time, b = sim.boat;
+    const ice = sim.ice > 0;
     c.save(); c.translate(x, y);
     c.fillStyle = I.ink; c.beginPath(); c.arc(1.5, 2, r + 2.4, 0, TAU); c.fill();
     c.fillStyle = ice ? '#dff0f4' : I.moon; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill();
     c.save(); c.beginPath(); c.arc(0, 0, r, 0, TAU); c.clip();
-    c.fillStyle = I.moonInk; c.globalAlpha = 0.9; c.beginPath();     // shaded limb, cut as strokes
+    c.fillStyle = I.moonInk; c.globalAlpha = 0.55; c.beginPath(); c.arc(0, 0, r + 1, -1.25, 1.95); c.arc(-15, -5, r + 3, 1.42, -0.72, true); c.fill();   // the unlit limb
+    c.globalAlpha = 0.9; c.beginPath();
     for (let i = 0; i < 9; i++) this.gouge(c, 17 + i * 1.9 - (i % 2) * 2, 26 - i * 4.4, 17 - i, -0.85, 1.7);
-    for (const [cx, cy, cr] of [[-17, 14, 4], [-7, 22, 2.6], [-20, -13, 3], [6, -23, 3.6]]) { c.moveTo(cx + cr, cy); c.arc(cx, cy, cr, 0, TAU); c.moveTo(cx + cr * 0.6, cy + 1); }
+    for (const [cx, cy, cr] of [[-17, 15, 5], [-6, 23, 3], [-21, -12, 4], [3, -23, 4.6], [-9, -19, 2.2], [17, 17, 3.4]]) { c.moveTo(cx + cr, cy); c.arc(cx, cy, cr, 0, TAU); c.moveTo(cx + cr * 0.6, cy + 1); }
     c.fill(); c.globalAlpha = 1; c.restore();
     // a sleepy face that watches the boat
     const dx = b.x - x, dy = Y(b.y + 12) - y, d = Math.hypot(dx, dy) || 1, ex = dx / d * 2.6, ey = dy / d * 2.4;
@@ -472,13 +476,8 @@ export class Renderer {
       else { c.beginPath(); c.arc(qx + ex * 0.5, qy + ey * 0.4, 3.4, 0, TAU); c.fill(); c.fillStyle = ice ? '#dff0f4' : I.moon; c.fillRect(qx - 6, qy - 6 + 0, 12, 6 * lid + 2.2); c.fillStyle = I.ink; c.beginPath(); c.moveTo(qx - 4.6, qy - 3.4 + 5 * lid); c.lineTo(qx + 4.6, qy - 3.4 + 5 * lid); c.stroke(); }
     }
     c.beginPath(); c.moveTo(0.5 + ex, 0 + ey); c.quadraticCurveTo(4 + ex, 5 + ey, 0 + ex, 5.5 + ey); c.stroke();
-    c.beginPath(); if (won) c.arc(ex, 9 + ey, 5, 0.1 * Math.PI, 0.9 * Math.PI); else if (lost) c.arc(ex, 15 + ey, 4, 1.15 * Math.PI, 1.85 * Math.PI); else if (p > 0.72) c.ellipse(ex, 12 + ey, 2.4, 2.9, 0, 0, TAU); else c.arc(ex, 8 + ey, 5, 0.25 * Math.PI, 0.75 * Math.PI); c.stroke();
-    // frost dial
-    if (this.level.frost) {
-      const f = ice ? sim.ice / FREEZE_T : sim.cool > 0 ? 0 : 1;
-      c.strokeStyle = I.ink; c.lineWidth = 6; c.beginPath(); c.arc(0, 0, r + 8, 0, TAU); c.stroke();
-      if (f > 0) { c.strokeStyle = '#dff0f4'; c.lineWidth = 3.4; c.beginPath(); c.arc(0, 0, r + 8, -Math.PI / 2, -Math.PI / 2 + TAU * f); c.stroke(); }
-    }
+    c.beginPath(); if (won) c.arc(ex, 9 + ey, 5, 0.1 * Math.PI, 0.9 * Math.PI); else if (lost) c.arc(ex, 15 + ey, 4, 1.15 * Math.PI, 1.85 * Math.PI); else if (strain > 0.3) c.ellipse(ex, 12 + ey, 2.4, 2.9, 0, 0, TAU); else c.arc(ex, 8 + ey, 5, 0.25 * Math.PI, 0.75 * Math.PI); c.stroke();
+    if (this.level.frost) { c.strokeStyle = I.ink; c.lineWidth = 6; c.beginPath(); c.arc(0, 0, r + 8, 0, TAU); c.stroke(); c.strokeStyle = '#dff0f4'; c.lineWidth = ice ? 4 : 2; c.setLineDash(ice ? [] : [3, 7]); c.beginPath(); c.arc(0, 0, r + 8, 0, TAU); c.stroke(); c.setLineDash([]); }
     c.restore();
   }
 
