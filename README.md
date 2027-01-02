@@ -18,3 +18,13 @@ A good level: `first-timer` fails and `sloppy` succeeds, so it needs an idea rat
 
 `js/sim.js` physics · `js/render.js` art · `js/audio.js` sound · `js/main.js` touch, menus, saving.
 Lettering: Grenze and Grenze Gotisch, SIL Open Font License (`fonts/OFL.txt`). Everything else is drawn or synthesised in code.
+
+## Towlight (trial)
+
+`towlight/` is a new game being tried out beside Low Moon: rope a small boat up a dark river, lantern to lantern. Hold a lantern and the rope hauls you in; let go and you glide. Twelve levels, to find out whether the feel is right before building thirty.
+
+    node towlight/tools/record.mjs     # prove every level can be finished, and every lantern lit; writes the hints
+    node towlight/tools/bots.mjs 5 6   # how careless, cautious and thoughtful players get on
+    node towlight/tools/e2e.cjs        # a real touch test (serve the repository on port 8123 first)
+
+A good level: `flings at random` sinks, `casual` gets home. Levels are data in `towlight/js/levels.js`.

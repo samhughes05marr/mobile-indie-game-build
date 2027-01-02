@@ -1,0 +1,36 @@
+// node tools/e2e.cjs [url] : drives the real page with a real (simulated) finger on iPhone-sized screens
+const { chromium, devices } = require('playwright'); const URL_ = process.argv[2] || 'http://localhost:8123/towlight/index.html', SHOT = process.env.SHOT; let bad = 0;
+const ok = (n, v, x = '') => { console.log(v ? 'ok  ' : 'FAIL', n, x); if (!v) bad++; };
+async function open(b, w = 393, h = 852) { const c = await b.newContext({ ...devices['iPhone 15'], viewport: { width: w, height: h }, deviceScaleFactor: 1 }), p = await c.newPage(); p.err = []; p.on('pageerror', e => p.err.push(e.message)); await p.goto(URL_); await p.waitForTimeout(400); const s = await c.newCDPSession(p); p.finger = (type, x, y) => s.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }); return p; }
+// a finger that only acts on what is on screen: press the next unlit lantern above, lift when close
+async function fingerPlays(p, secs, shots = []) {
+  const end = Date.now() + secs * 1000; let down = -1, n = 0;
+  while (Date.now() < end) {
+    const s = await p.evaluate(() => { const s = __tl.sim, R = __tl.R, b = s.boat; return { st: s.state, mode: __tl.mode, hold: s.hold, d: s.hold >= 0 ? s.reach(s.hold) : 0, v: Math.hypot(b.vx, b.vy), by: b.y, vy: b.vy, l: s.lamps.map((l, i) => ({ i, x: l.x * R.s, y: (R.cam - l.y) * R.s, wy: l.y, d: s.reach(i) })) }; });
+    if (s.mode === 'win') return true; if (s.st !== 'play') { if (down >= 0) { await p.finger('touchEnd'); down = -1; } await p.waitForTimeout(60); continue; }
+    if (down >= 0 && s.hold >= 0 && s.d < 50) { if (shots.length) { await p.screenshot({ path: shots.shift() }); } await p.finger('touchEnd'); down = -1; n++; }
+    else if (down < 0) { const c = s.l.filter(l => l.wy > s.by + 30 && l.d < 330 && l.y > 0).sort((a, b) => a.wy - b.wy)[0] || s.vy < 20 && s.l.filter(l => l.d < 240).sort((a, b) => b.wy - a.wy).find(l => l.d > 90); if (c) { await p.finger('touchStart', c.x, c.y); down = c.i; } }
+    await p.waitForTimeout(16);
+  }
+  return false;
+}
+const T = {
+  async play(b) {
+    const p = await open(b); await p.tap('#bPlay'); await p.waitForTimeout(500); ok('guidance shows at once', (await p.textContent('#banner')).includes('Hold a lantern'));
+    await p.waitForTimeout(1500); ok('the clock waits for the first touch', await p.evaluate(() => __tl.sim.t < 0.05));
+    ok('a real finger finishes level 1', await fingerPlays(p, 20, SHOT ? [SHOT + 'p1.png'] : [])); await p.waitForTimeout(400); if (SHOT) await p.screenshot({ path: SHOT + 'win.png' });
+    ok('result saved', await p.evaluate(() => JSON.parse(localStorage['towlight.trial']).done[1].t > 0)); await p.tap('#bNext'); await p.waitForTimeout(300); ok('next level opens', await p.evaluate(() => __tl.level.id === 2));
+    ok('a real finger finishes level 2', await fingerPlays(p, 25, SHOT ? [SHOT + 'p2.png'] : [])); await p.reload(); await p.waitForTimeout(400); ok('progress survives closing the page', (await p.textContent('#bPlay')) === 'Carry on');
+    await p.evaluate(() => __tl.play(1)); await p.waitForTimeout(300); await fingerPlays(p, 1); ok('no scroll, no zoom', await p.evaluate(() => scrollY === 0 && visualViewport.scale === 1)); ok('no errors', !p.err.length, p.err.join()); },
+  async wreck(b) {
+    const p = await open(b); await p.evaluate(() => { __tl.play(5); }); await p.waitForTimeout(200); await p.finger('touchStart', 200, 400); await p.waitForTimeout(100); await p.finger('touchEnd');
+    await p.evaluate(() => { const b = __tl.sim.boat; b.x = 100; b.y = 350; b.vx = 0; b.vy = 330; }); const t0 = Date.now(); await p.waitForFunction(() => __tl.sim.state === 'lost', null, { timeout: 3000 }); if (SHOT) { await p.waitForTimeout(90); await p.screenshot({ path: SHOT + 'sunk.png' }); } await p.waitForFunction(() => __tl.sim.state === 'play'); ok('reeds sink you, then straight back in', Date.now() - t0 < 1600, Date.now() - t0 + 'ms');
+    await p.tap('#bHint'); await p.waitForTimeout(700); if (SHOT) await p.screenshot({ path: SHOT + 'hint.png' });
+    await p.evaluate(() => { const b = __tl.sim.boat; b.x = 90; b.y = 60; b.vy = 0; }); await p.tap('#bPause'); ok('pause', await p.isVisible('#pause')); const t = await p.evaluate(() => __tl.sim.t); await p.waitForTimeout(300); ok('pause really stops time', t === await p.evaluate(() => __tl.sim.t)); await p.tap('#pause .mute'); await p.tap('#bPMap'); if (SHOT) { await p.evaluate(() => { __tl.S.done = { 1: { t: 4.2, lit: 4 }, 2: { t: 6.1, lit: 3 }, 3: { t: 9.8, lit: 10 } }; __tl.map(); }); await p.screenshot({ path: SHOT + 'map.png' }); }
+    ok('map', await p.isVisible('#map')); await p.reload(); ok('mute remembered', await p.evaluate(() => __tl.S.mute)); ok('no errors', !p.err.length, p.err.join()); },
+  async far(b) {                                                 // pressing a lantern before it is in reach must still work
+    const p = await open(b); await p.evaluate(() => __tl.play(2)); await p.waitForTimeout(300); const q = await p.evaluate(() => { const l = __tl.sim.lamps[1], R = __tl.R; __tl.sim.boat.y = 60; return [l.x * R.s, (R.cam - l.y) * R.s]; }); await p.finger('touchStart', q[0], q[1]); await p.waitForTimeout(150); const a = await p.evaluate(() => __tl.sim.hold); await p.evaluate(() => { __tl.sim.boat.y = 300; }); await p.waitForTimeout(150); ok('press early and the rope flies once in reach', a === -1 && await p.evaluate(() => __tl.sim.hold === 1)); await p.finger('touchEnd'); ok('lift lets go', await p.evaluate(() => __tl.sim.hold === -1)); },
+  async sizes(b) { for (const [n, w, h] of [['SE', 375, 667], ['13 mini', 375, 812], ['15 in Safari', 393, 659], ['Pro Max', 440, 956]]) { const p = await open(b, w, h); await p.evaluate(() => __tl.play(8)); await p.waitForTimeout(250); const r = await p.evaluate(() => { const a = [...document.querySelectorAll('#hud .ico, .tally')].map(e => e.getBoundingClientRect()), R = __tl.R, s = __tl.sim; return { in: a.every(q => q.left >= 0 && q.right <= innerWidth && q.width >= 44), gap: a[1].left - a[0].right, boat: (R.cam - s.boat.y) * R.s, next: (R.cam - s.lamps[0].y) * R.s }; }); ok('iPhone ' + n, r.in && r.gap > 4 && r.boat < h - 40 && r.next > 60 && !p.err.length, JSON.stringify(r)); await p.context().close(); } },
+  async speed(b) { const p = await open(b), out = []; for (const id of [3, 8, 10, 12]) out.push(await p.evaluate(async id => { __tl.play(id); const s = __tl.sim, R = __tl.R, a = []; for (let i = 0; i < 12; i++) R.draw(s, 0.016, {}); for (let i = 0; i < 160; i++) { s.boat.y = 60 + i * 8; const t = performance.now(); R.draw(s, 0.016, {}); a.push(performance.now() - t); await new Promise(r => setTimeout(r, 2)); } a.sort((x, y) => x - y); return [id, +a[80].toFixed(2), +a[152].toFixed(2), a.filter(x => x > 12).length]; }, id)); ok('drawing stays well under 16.7ms', out.every(o => o[2] < 9 && o[3] < 3), JSON.stringify(out) + ' [level, typical ms, slowest 5% ms, frames over 12ms]'); },
+};
+(async () => { const b = await chromium.launch(); const t = setTimeout(() => { console.log('TIMEOUT'); process.exit(1); }, 57000); await Promise.all(['play', 'wreck', 'far', 'sizes'].map(k => T[k](b).catch(e => ok(k, false, e.message)))); await T.speed(b); clearTimeout(t); await b.close(); console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0); })();
